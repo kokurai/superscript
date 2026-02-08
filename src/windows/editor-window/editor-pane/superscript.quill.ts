@@ -19,6 +19,16 @@ const firstHeadingRegex = new RegExp(`^P$|${pageHeadingType.pattern.source}|${pa
 const pageOrPanelHeadingRegex = new RegExp(`${pageHeadingType.pattern.source}|${panelHeadingType.pattern.source}`, 'i')
 const minimumAutocompleteWordLength = 2
 
+let currentPage = new StructurePage()
+let currentPanel = new StructurePanel()
+let currentCharacter = new StructureSection()
+let index = 0
+let offpage = false
+const headings: StructureSection[] = []
+const structure: Structure = { pages: [] }
+
+
+
 function getWordAt(text: string, cursorIndex: number): { word: string, range: RangeStatic } {
   // Search for the word's beginning and end.
   const index = text.slice(0, cursorIndex).search(/\w+$/)
@@ -57,7 +67,8 @@ export class SuperscriptAsYouType {
     })
 
     // Refresh header numbers when moving off a header line or former header line
-    this.quill.on('selection-change', (range) => this.onSelectionChange(range))
+    // this.quill.on('selection-change', (range) => this.onSelectionChange(range))
+    this.quill.on('selection-change', (range) => this.restyleLine(range))
 
     // Handler that looks for insert deltas that match specific characters
     this.quill.on('text-change', (delta: Delta, oldContents: Delta, source: string) => this.onTextChange(delta, oldContents, source))
@@ -68,17 +79,17 @@ export class SuperscriptAsYouType {
   async restyle() {
     const start = performance.now()
     const contents = this.quill.getContents()
-    const structure: Structure = { pages: [] }
+    // const structure: Structure = { pages: [] }
     const characterNames = new Set<string>()
 
-    let currentPage = new StructurePage()
-    let currentPanel = new StructurePanel()
-    let currentCharacter = new StructureSection()
+    // let currentPage = new StructurePage()
+    // let currentPanel = new StructurePanel()
+    // let currentCharacter = new StructureSection()
     let delta = new Delta()
-    const headings: StructureSection[] = []
+    // const headings: StructureSection[] = []
     let isFrontmatter = true
-    let index = 0
-    let offpage = false
+    // let index = 0
+    // let offpage = false
 
     contents.eachLine((line, attributes, _i) => {
       if (line.ops!.length) {
@@ -309,23 +320,176 @@ export class SuperscriptAsYouType {
     console.info(`Restyled document in ${performance.now() - start} ms`)
   }
 
+
+  restyleLine(range: RangeStatic) {
+    if (!range || range.length) {
+      return
+    }
+    const start = performance.now()
+
+    // if (!this.hasChanged) {
+    //   return
+    // }
+    // this.hasChanged = true;
+
+    const rangeText = this.quill.getSelection()
+
+    if (rangeText) {
+      if (rangeText.length == 0) {
+        console.log('User cursor is at index', rangeText.index);
+      }
+      else {
+        const text = this.quill.getText(rangeText.index, rangeText.length);
+        console.log('User has highlighted', text);
+      }
+    }
+    else {
+      console.log('User cursor is not in the editor');
+    }
+
+    console.info(`Restyled document in ${performance.now() - start} ms`)
+  }
+
+  quickRestyle(delta: Delta) {
+    // const newLine = delta.ops?.some(
+    //   op => typeof op.insert === 'string' && op.insert.includes('\n')
+    // );
+
+    // if (!newLine) return;
+
+    if (delta.ops!.length) {
+      // const lineText = delta.ops!.reduce((text, op) => text + (typeof op.insert === 'string' ? op.insert : '|'), '')
+
+      const selection = this.quill.getSelection();
+      const [line, offset] = this.quill.getLine(selection!.index - 1).map(
+        (op) => {
+          if (typeof op.insert === 'string') {
+            op.insert = op.insert.replace('P', 'PAGE');
+          }
+          return op;
+        }
+      )
+
+      const currentWord = line.domNode.textContent
+
+      console.log("the line is and index is " + line.domNode.textContent + " " + offset)
+      console.log("delta ops line text is " + delta.ops![0].retain)
+
+      const matches = currentWord.match(typeRegex)
+
+      if (currentWord === 'P' || matches && matches[1]) {
+
+        this.createPage(delta, currentWord)
+      }
+    }
+
+
+    // const selection = this.quill.getSelection();
+    // if (!selection) return;
+    //
+    // const [line, offset] = this.quill.getLine(selection.index)
+    // // const currentWord = getWordAt(line.domNode.textContent, offset)
+    //
+    // const currentWord = line.domNode.textContent
+    //
+    // console.log("current word is:" + offset);
+    //
+    // if (!line) return;
+
+    // const lineText = line.ops!.reduce(
+    //   (text: string, op: { insert: any }) => text + (typeof op.insert === 'string' ? op.insert : '')
+    // );
+
+    // const matches = currentWord.match(typeRegex)
+    //
+    // if (currentWord === 'P' || matches && matches[1]) {
+    //   this.createPage(delta, currentWord)
+    //   console.log("User type P and pressed enter")
+    // }
+    //
+    // if (currentWord.word === 'p' || matches && matches[2]) {
+    //   console.log("User typed in small p and pressed enter")
+    // }
+  }
+
+
+  createPage(delta: Delta, lineText: string) {
+    let newText = lineText
+    let type: StyleType
+
+    const headingFormat = this.formatHeadingNumber(TypeName.PageHeading, lineText, Math.floor(currentPage.number) + 1)
+
+    currentPage = {
+      index,
+      number: headingFormat.headingNumber,
+      headingText: headingFormat.headingText,
+      wordCount: 0,
+      panels: [],
+      scrollTop: 0,
+      type: 'page'
+    }
+
+    this.applyScrollTopToPage(currentPage, index)
+
+    structure.pages.push(currentPage)
+    headings.push(currentPage)
+
+    newText = headingFormat.headingText
+    offpage = false
+    currentPanel = new StructurePanel()
+    type = pageHeadingType
+
+    // console.log("delta retain is:" + delta.retain(offset).length())
+    console.log("delta deletion length:" + (lineText.length + 1))
+    console.log("delta line is: " + delta.ops![0].retain)
+
+    const deltaRetain = delta.ops![0].retain
+    const deleteLength = lineText.length + 1
+    // delta.retain(offset)
+    //   .delete(lineText.length + 1)
+    delta.delete(deleteLength)
+    delta.insert(`${newText}\n`, { header: type.attributes.header, blockquote: false, panelCount: false, wordCount: false, frontmatter: false, offpage: offpage })
+
+    if (delta.ops && delta.ops.length > 1) {
+      this.quill.updateContents(delta, 'user')
+    }
+
+  }
+
   @delay(50)
   async applyScrollTopToPage(page: StructurePage, index: number) {
     page.scrollTop = this.quill.getBounds(index).top
   }
 
-  @debounce(20)
-  onSelectionChange(range: RangeStatic) {
-    if (this.hasChanged) {
-      this.hasChanged = false
-      this.restyle()
-    }
+  ///// -----------------------------------------------------------------------
 
-    this.autocomplete(range)
-  }
+  /**
+    * Disabled for performance reasons; causes lag when typing quickly
+   */
+
+  // @debounce(20)
+  // onSelectionChange(range: RangeStatic) {
+  //   if (this.hasChanged) {
+  //     this.hasChanged = false
+  //     this.restyle()
+  //   }
+  //
+  //   this.autocomplete(range)
+  // }
+
+  ///// -----------------------------------------------------------------------
+
+
+  ///// -----------------------------------------------------------------------
+
+  /**
+   *   Disabled for performance reasons; causes lag when typing quickly
+   *
+   *   */
 
   @debounce(20, { leading: true })
   onTextChange(delta: Delta, _oldContents: Delta, source: string) {
+
     // Scroll line into view
     if (source === 'user') {
       this.scrollLineIntoView()
@@ -341,7 +505,9 @@ export class SuperscriptAsYouType {
       this.insertSpacesForDialog()
 
       // If user hit [enter], restyle right away
-      this.restyle()
+      // this.restyle()
+      this.quickRestyle(delta)
+
     } else if (delta.ops && delta.ops.length > 1) {
       // If ops length === 1, then either nothing has changed or everything has been deleted
       // Either way, no need to restyle everything
@@ -350,6 +516,8 @@ export class SuperscriptAsYouType {
 
     setTimeout(() => this.autocomplete(this.quill.getSelection()))
   }
+
+  ///// -----------------------------------------------------------------------
 
   @delay(0)
   scrollLineIntoView() {

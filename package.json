@@ -18,7 +18,7 @@
     "clean": "del-cli ./packed",
     "start": "run-p start:*",
     "start:webpack": "cross-env NODE_ENV=development webpack --watch",
-    "start:electron": "nodemon -w packed/main.js -x \"electron ./packed/main.js\"",
+    "start:electron": "nodemon -w packed -x \"electron ./packed/main.js\"",
     "prebuild": "npm run clean && webpack",
     "build": "run-script-os",
     "build:darwin": "electron-builder -m --universal",
